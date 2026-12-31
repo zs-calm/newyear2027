@@ -37,23 +37,32 @@ jobs:
           set -e
           python3 scripts/patch_readonly.py site/index.html
 
-      - name: Probe Pages status
+      - name: Ensure Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           mkdir -p reports
           API="https://api.github.com/repos/${GITHUB_REPOSITORY}/pages"
-          H1="Authorization: Bearer ${GITHUB_TOKEN}"
+          H1="Authorization: Bearer ${GH_TOKEN}"
           H2="Accept: application/vnd.github+json"
           {
             echo "== run ${GITHUB_RUN_ID} $(date -u +%FT%TZ)"
             code=$(curl -s -o /tmp/get.json -w '%{http_code}' -H "$H1" -H "$H2" "$API")
             echo "GET /pages -> $code"
-            head -c 500 /tmp/get.json; echo
-            code2=$(curl -s -o /tmp/post.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"build_type":"workflow"}' "$API")
-            echo "POST /pages -> $code2"
-            head -c 500 /tmp/post.json; echo
+            head -c 300 /tmp/get.json; echo
+            if [ "$code" != "200" ]; then
+              code2=$(curl -s -o /tmp/post.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"build_type":"workflow"}' "$API")
+              echo "POST /pages(build_type=workflow) -> $code2"
+              head -c 300 /tmp/post.json; echo
+              if [ "$code2" != "201" ] && [ "$code2" != "409" ]; then
+                code3=$(curl -s -o /tmp/post2.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"source":{"branch":"main","path":"/site"}}' "$API")
+                echo "POST /pages(source=main:/site) -> $code3"
+                head -c 300 /tmp/post2.json; echo
+              fi
+            fi
           } >> reports/pages-status.txt
-          cat reports/pages-status.txt
+          tail -c 800 reports/pages-status.txt
 
       - name: Commit snapshot back once
         run: |
