@@ -37,19 +37,39 @@ jobs:
           set -e
           python3 scripts/patch_readonly.py site/index.html
 
+      - name: Probe Pages status
+        run: |
+          set -e
+          mkdir -p reports
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}/pages"
+          H1="Authorization: Bearer ${GITHUB_TOKEN}"
+          H2="Accept: application/vnd.github+json"
+          {
+            echo "== run ${GITHUB_RUN_ID} $(date -u +%FT%TZ)"
+            code=$(curl -s -o /tmp/get.json -w '%{http_code}' -H "$H1" -H "$H2" "$API")
+            echo "GET /pages -> $code"
+            head -c 500 /tmp/get.json; echo
+            code2=$(curl -s -o /tmp/post.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"build_type":"workflow"}' "$API")
+            echo "POST /pages -> $code2"
+            head -c 500 /tmp/post.json; echo
+          } >> reports/pages-status.txt
+          cat reports/pages-status.txt
+
       - name: Commit snapshot back once
         run: |
-          if git status --porcelain -- site/index.html | grep -q .; then
+          if git status --porcelain -- site reports | grep -q .; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add site/index.html
+            git add site reports
             git commit -m "chore: sync page snapshot"
             git push
           else
             echo "nothing to commit"
           fi
 
-      - uses: actions/configure-pages@v5
+      - name: Configure Pages
+        continue-on-error: true
+        uses: actions/configure-pages@v5
         with:
           enablement: true
 
