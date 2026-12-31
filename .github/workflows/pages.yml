@@ -36,6 +36,10 @@ jobs:
         run: |
           set -e
           python3 scripts/patch_readonly.py site/index.html
+          mkdir -p docs
+          cp site/index.html docs/index.html
+          touch docs/.nojekyll
+          ls -l site/index.html docs/index.html
 
       - name: Ensure Pages site
         env:
@@ -46,30 +50,25 @@ jobs:
           API="https://api.github.com/repos/${GITHUB_REPOSITORY}/pages"
           H1="Authorization: Bearer ${GH_TOKEN}"
           H2="Accept: application/vnd.github+json"
-          {
-            echo "== run ${GITHUB_RUN_ID} $(date -u +%FT%TZ)"
-            code=$(curl -s -o /tmp/get.json -w '%{http_code}' -H "$H1" -H "$H2" "$API")
-            echo "GET /pages -> $code"
-            head -c 300 /tmp/get.json; echo
-            if [ "$code" != "200" ]; then
-              code2=$(curl -s -o /tmp/post.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"build_type":"workflow"}' "$API")
-              echo "POST /pages(build_type=workflow) -> $code2"
-              head -c 300 /tmp/post.json; echo
-              if [ "$code2" != "201" ] && [ "$code2" != "409" ]; then
-                code3=$(curl -s -o /tmp/post2.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"source":{"branch":"main","path":"/site"}}' "$API")
-                echo "POST /pages(source=main:/site) -> $code3"
-                head -c 300 /tmp/post2.json; echo
-              fi
-            fi
-          } >> reports/pages-status.txt
-          tail -c 800 reports/pages-status.txt
+          printf '%s\n' "" "== run ${GITHUB_RUN_ID} $(date -u +%FT%TZ)" >> reports/pages-status.txt
+          code=$(curl -s -o /tmp/get.json -w '%{http_code}' -H "$H1" -H "$H2" "$API")
+          echo "GET /pages -> $code" >> reports/pages-status.txt
+          echo "GET /pages -> $code"
+          if [ "$code" != "200" ]; then
+            code2=$(curl -s -o /tmp/post.json -w '%{http_code}' -X POST -H "$H1" -H "$H2" -H 'Content-Type: application/json' -d '{"build_type":"workflow"}' "$API")
+            echo "POST /pages(build_type=workflow) -> $code2" >> reports/pages-status.txt
+            head -c 200 /tmp/post.json >> reports/pages-status.txt; echo >> reports/pages-status.txt
+          else
+            head -c 300 /tmp/get.json >> reports/pages-status.txt; echo >> reports/pages-status.txt
+          fi
+          tail -n 3 reports/pages-status.txt
 
       - name: Commit snapshot back once
         run: |
-          if git status --porcelain -- site reports | grep -q .; then
+          if git status --porcelain -- site docs reports | grep -q .; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add site reports
+            git add site docs reports
             git commit -m "chore: sync page snapshot"
             git push
           else
@@ -94,4 +93,5 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v4
